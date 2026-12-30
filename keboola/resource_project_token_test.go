@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
@@ -119,6 +120,48 @@ func TestProjectTokenCreate_CanManageDevBranches(t *testing.T) {
 
 func TestProjectToken_StateWithoutCanManageDevBranchesGivesEmptyPlan(t *testing.T) {
 	t.Parallel()
+
+	prior, planned := planTokenUpdate(t, "null", nil)
+
+	assert.Empty(t, planned.RequiresReplace)
+	plannedState, err := planned.PlannedState.Unmarshal(prior.Type())
+	require.NoError(t, err)
+	diff, err := prior.Diff(plannedState)
+	require.NoError(t, err)
+	assert.Empty(t, diff)
+}
+
+func TestProjectToken_ChangingCanManageDevBranchesReplacesToken(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name       string
+		state      string
+		configured any
+	}{
+		{name: "enabled on an existing token", state: "null", configured: true},
+		{name: "disabled", state: "true", configured: false},
+		{name: "removed", state: "true", configured: nil},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, planned := planTokenUpdate(t, tc.state, tc.configured)
+
+			assert.Equal(t,
+				[]*tftypes.AttributePath{tftypes.NewAttributePath().WithAttributeName("can_manage_dev_branches")},
+				planned.RequiresReplace,
+			)
+		})
+	}
+}
+
+// planTokenUpdate plans an existing token whose state holds stateValue (JSON) in can_manage_dev_branches
+// and whose configuration holds configured, everything else being unchanged.
+func planTokenUpdate(t *testing.T, stateValue string, configured any) (tftypes.Value, *tfprotov6.PlanResourceChangeResponse) {
+	t.Helper()
 	ctx := context.Background()
 	const typeName = "keboola-management_project_token"
 
@@ -128,50 +171,55 @@ func TestProjectToken_StateWithoutCanManageDevBranchesGivesEmptyPlan(t *testing.
 	require.NoError(t, err)
 	valueType := schemas.ResourceSchemas[typeName].ValueType()
 
-	// State as written by provider v0.5.1.
+	// State as written by provider v0.5.1, which has no can_manage_dev_branches, unless stateValue sets it.
+	state := `{
+		"id": "456",
+		"project_id": "123",
+		"description": "branches",
+		"can_manage_buckets": true,
+		"can_read_all_file_uploads": null,
+		"can_purge_trash": null,
+		"expires_in": null,
+		"bucket_permissions": null,
+		"component_access": null,
+		"token": "old-token"
+	}`
+	if stateValue != "null" {
+		state = strings.Replace(state, `"token"`, `"can_manage_dev_branches": `+stateValue+`, "token"`, 1)
+	}
 	upgraded, err := server.UpgradeResourceState(ctx, &tfprotov6.UpgradeResourceStateRequest{
 		TypeName: typeName,
-		RawState: &tfprotov6.RawState{JSON: []byte(`{
-			"id": "456",
-			"project_id": "123",
-			"description": "branches",
-			"can_manage_buckets": true,
-			"can_read_all_file_uploads": null,
-			"can_purge_trash": null,
-			"expires_in": null,
-			"bucket_permissions": null,
-			"component_access": null,
-			"token": "old-token"
-		}`)},
+		RawState: &tfprotov6.RawState{JSON: []byte(state)},
 	})
 	require.NoError(t, err)
 	require.Empty(t, upgraded.Diagnostics)
 	prior, err := upgraded.UpgradedState.Unmarshal(valueType)
 	require.NoError(t, err)
 
-	// The configuration holds everything the state holds, except the computed attributes.
-	configured, err := upgraded.UpgradedState.Unmarshal(valueType)
-	require.NoError(t, err)
-	attributes := map[string]tftypes.Value{}
-	require.NoError(t, configured.As(&attributes))
-	attributes["id"] = tftypes.NewValue(tftypes.String, nil)
-	attributes["token"] = tftypes.NewValue(tftypes.String, nil)
-	config, err := tfprotov6.NewDynamicValue(valueType, tftypes.NewValue(valueType, attributes))
-	require.NoError(t, err)
+	encode := func(change func(map[string]tftypes.Value)) *tfprotov6.DynamicValue {
+		copied, err := upgraded.UpgradedState.Unmarshal(valueType)
+		require.NoError(t, err)
+		attributes := map[string]tftypes.Value{}
+		require.NoError(t, copied.As(&attributes))
+		attributes["can_manage_dev_branches"] = tftypes.NewValue(tftypes.Bool, configured)
+		change(attributes)
+		value, err := tfprotov6.NewDynamicValue(valueType, tftypes.NewValue(valueType, attributes))
+		require.NoError(t, err)
+		return &value
+	}
 
 	planned, err := server.PlanResourceChange(ctx, &tfprotov6.PlanResourceChangeRequest{
 		TypeName:         typeName,
 		PriorState:       upgraded.UpgradedState,
-		ProposedNewState: upgraded.UpgradedState,
-		Config:           &config,
+		ProposedNewState: encode(func(map[string]tftypes.Value) {}),
+		// The configuration never holds the computed attributes.
+		Config: encode(func(attributes map[string]tftypes.Value) {
+			attributes["id"] = tftypes.NewValue(tftypes.String, nil)
+			attributes["token"] = tftypes.NewValue(tftypes.String, nil)
+		}),
 	})
 	require.NoError(t, err)
 	require.Empty(t, planned.Diagnostics)
-	assert.Empty(t, planned.RequiresReplace)
 
-	plannedState, err := planned.PlannedState.Unmarshal(valueType)
-	require.NoError(t, err)
-	diff, err := prior.Diff(plannedState)
-	require.NoError(t, err)
-	assert.Empty(t, diff)
+	return prior, planned
 }

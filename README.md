@@ -28,7 +28,7 @@ resource "keboola_example" "test" {
 ```
 
 ## Development
-- Requires Go **1.24.3** or newer
+- Requires Go **1.27.3** or newer
 - Uses [Terraform Plugin SDK v2](https://github.com/hashicorp/terraform-plugin-sdk) (v2.36.1)
 - Implements Terraform provider protocol version **6.0** (see `terraform-registry-manifest.json`)
 - Uses the official Keboola SDK (see `go.mod` for version)
