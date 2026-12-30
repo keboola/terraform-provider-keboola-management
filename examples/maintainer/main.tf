@@ -42,10 +42,11 @@ resource "keboola-management_project" "example" {
 
 # Example: Project storage token (new pattern)
 resource "keboola-management_project_token" "example" {
-  project_id         = keboola-management_project.example.id
-  description        = "Test Token"                                    # Token description
-  can_manage_buckets = false                                           # Full permissions on tabular storage
-  component_access   = ["ex-generic-v2", "kds-team.app-custom-python"] # List of component IDs (as strings)
+  project_id              = keboola-management_project.example.id
+  description             = "Test Token"                                    # Token description
+  can_manage_buckets      = false                                           # Full permissions on tabular storage
+  can_manage_dev_branches = true                                            # Create and delete development branches
+  component_access        = ["ex-generic-v2", "kds-team.app-custom-python"] # List of component IDs (as strings)
 }
 
 # Example: Add project features
