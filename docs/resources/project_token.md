@@ -23,6 +23,7 @@ Manages a Keboola project storage token. The token is a one-time secret and cann
 
 - `bucket_permissions` (Map of String) Map of bucket permissions, e.g., {"in.c": "main: read"}.
 - `can_manage_buckets` (Boolean) Token has full permissions on tabular storage.
+- `can_manage_dev_branches` (Boolean) Token can create and delete development branches.
 - `can_purge_trash` (Boolean) Allows permanently removing deleted configurations.
 - `can_read_all_file_uploads` (Boolean) Token has full permissions to files staging.
 - `component_access` (List of String) List of component IDs to grant access for component configurations.

@@ -43,6 +43,7 @@ type projectTokenResourceModel struct {
 	CanManageBuckets      types.Bool   `tfsdk:"can_manage_buckets"`
 	CanReadAllFileUploads types.Bool   `tfsdk:"can_read_all_file_uploads"`
 	CanPurgeTrash         types.Bool   `tfsdk:"can_purge_trash"`
+	CanManageDevBranches  types.Bool   `tfsdk:"can_manage_dev_branches"`
 	ExpiresIn             types.Number `tfsdk:"expires_in"`
 	BucketPermissions     types.Map    `tfsdk:"bucket_permissions"`
 	ComponentAccess       types.List   `tfsdk:"component_access"`
@@ -104,6 +105,13 @@ func (r *projectTokenResource) Schema(_ context.Context, _ resource.SchemaReques
 			},
 			"can_purge_trash": schema.BoolAttribute{
 				Description: "Allows permanently removing deleted configurations.",
+				Optional:    true,
+				PlanModifiers: []planmodifier.Bool{
+					boolplanmodifier.RequiresReplace(),
+				},
+			},
+			"can_manage_dev_branches": schema.BoolAttribute{
+				Description: "Token can create and delete development branches.",
 				Optional:    true,
 				PlanModifiers: []planmodifier.Bool{
 					boolplanmodifier.RequiresReplace(),
@@ -171,6 +179,10 @@ func (r *projectTokenResource) Create(ctx context.Context, req resource.CreateRe
 		canPurgeTrash := plan.CanPurgeTrash.ValueBool()
 		tokenBody.CanPurgeTrash = &canPurgeTrash
 	}
+	if !plan.CanManageDevBranches.IsNull() {
+		canManageDevBranches := plan.CanManageDevBranches.ValueBool()
+		tokenBody.CanManageDevBranches = &canManageDevBranches
+	}
 	if !plan.ExpiresIn.IsNull() {
 		bigVal := plan.ExpiresIn.ValueBigFloat()
 		f64, _ := bigVal.Float64()
@@ -211,6 +223,15 @@ func (r *projectTokenResource) Create(ctx context.Context, req resource.CreateRe
 	resp.Diagnostics.Append(diags...)
 	if resp.Diagnostics.HasError() {
 		return
+	}
+
+	// Checked after State.Set, so that Terraform tracks the token and can delete it.
+	if plan.CanManageDevBranches.ValueBool() && !tokenResp.GetCanManageDevBranches() {
+		resp.Diagnostics.AddError(
+			"Storage token cannot manage development branches",
+			"The server created the token but did not confirm can_manage_dev_branches. "+
+				"The Keboola stack may not support this right.",
+		)
 	}
 }
 
