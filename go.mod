@@ -7,7 +7,7 @@ require (
 	github.com/hashicorp/terraform-plugin-go v0.28.0
 	github.com/hashicorp/terraform-plugin-log v0.9.0
 	github.com/hashicorp/terraform-plugin-testing v1.13.2
-	github.com/keboola/keboola-sdk-go/v2 v2.27.1-0.20261230161156-5b33b561ca8b
+	github.com/keboola/keboola-sdk-go/v2 v2.28.0
 	github.com/stretchr/testify v1.12.1
 )
 
